@@ -14,6 +14,8 @@ function urlField(input: { spec: Record<string, unknown> }) {
   }
 }
 
+const bridgeUrl = 'http://startos.internal:38080'
+
 function hostWith(urls: string[]) {
   return {
     bindings: {
@@ -29,16 +31,19 @@ function hostWith(urls: string[]) {
           available: urls.map((url) => {
             const parsed = new URL(url)
             const local = parsed.hostname.endsWith('.local')
+            const bridge = url === bridgeUrl
             return {
               hostname: parsed.hostname,
               port:
                 Number(parsed.port) ||
                 (parsed.protocol === 'https:' ? 443 : 80),
               ssl: parsed.protocol === 'https:',
-              public: !local,
-              metadata: local
-                ? { kind: 'mdns', gateways: ['eth0'] }
-                : { kind: 'public-domain', gateway: 'eth0' },
+              public: !local && !bridge,
+              metadata: bridge
+                ? { kind: 'private-domain', gateways: ['lxcbr0'] }
+                : local
+                  ? { kind: 'mdns', gateways: ['eth0'] }
+                  : { kind: 'public-domain', gateway: 'eth0' },
             }
           }),
         },
@@ -207,12 +212,50 @@ test('primary URL selection retains saved choices and publishes usable launcher 
       const input = await setPrimaryUrl.getInput({ effects, prefill: null })
       assert.deepEqual(urlField(input).values, {})
       assert.equal(urlField(input).default, null)
+      assert.equal(
+        await primaryUrl.bestUsable(effects).once(),
+        'https://romm.local',
+      )
       await watchPrimaryUrl.init(effects, null)
       assert.equal(
         tasks.get('romm:set-primary-url')?.actionId,
         'set-primary-url',
       )
       assert.equal((await saved()).primaryUrl, 'https://romm.local')
+    },
+  )
+
+  await t.test(
+    'a saved bridge address is never offered or used as the primary URL',
+    async () => {
+      const value = { primaryUrl: bridgeUrl }
+      const external = 'https://games.example'
+      await save(value)
+      tasks.clear()
+      urls = [bridgeUrl, external]
+      const input = await setPrimaryUrl.getInput({ effects, prefill: null })
+      assert.deepEqual(urlField(input).values, { [external]: external })
+      assert.equal(await primaryUrl.bestUsable(effects).once(), external)
+      await watchPrimaryUrl.init(effects, null)
+      assert.deepEqual(tasks.get('romm:set-primary-url')?.input, {
+        kind: 'partial',
+        accept: [],
+        set: { url: external },
+      })
+
+      urls = [bridgeUrl]
+      const bridgeOnly = await setPrimaryUrl.getInput({
+        effects,
+        prefill: null,
+      })
+      assert.deepEqual(urlField(bridgeOnly).values, {})
+      await assert.rejects(
+        setPrimaryUrl.run({ effects, input: { url: bridgeUrl } }),
+      )
+      assert.equal(await primaryUrl.bestUsable(effects).once(), null)
+      await setInterfaces(effects)
+      assert.equal(interfaces.get('ui')?.preferredLauncherAddress, null)
+      assert.deepEqual(await saved(), value)
     },
   )
 

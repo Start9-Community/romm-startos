@@ -22,7 +22,7 @@ export function mountStorage(
 ) {
   if (!storage || storage.location === 'internal') {
     return mounts.mountVolume({
-      volumeId: 'main',
+      volume: sdk.volumes.main,
       subpath: storage
         ? `storage/${storage.subpath}${libraryOnly ? '/library' : ''}`
         : libraryOnly
@@ -48,13 +48,13 @@ export function mountStorage(
 export function libraryMounts() {
   return sdk.Mounts.of()
     .mountVolume({
-      volumeId: 'main',
+      volume: sdk.volumes.main,
       subpath: null,
       mountpoint: mainMountpoint,
       readonly: false,
     })
     .mountVolume({
-      volumeId: 'main',
+      volume: sdk.volumes.main,
       subpath: 'redis-data',
       mountpoint: redisMountpoint,
       readonly: false,

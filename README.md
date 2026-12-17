@@ -11,7 +11,7 @@
 
 RomM is a self-hosted manager for a personal game library: it scans a folder of ROMs, matches each one against online games databases for cover art and metadata, and serves the result as a browsable, playable web collection.
 
-This package runs RomM 5.4.1 and requires StartOS 0.4.1 or later. Upgrades from versions before 5.3.0 still apply the package's library configuration migration.
+This package runs RomM 5.4.1 and requires StartOS 0.4.3 or later. Upgrades from versions before 5.3.0 still apply the package's library configuration migration.
 
 ---
 
@@ -45,7 +45,7 @@ Both build for `x86_64` and `aarch64`.
 
 The root `Dockerfile` upgrades the RomM image's CA store, copying it over the venv's certifi bundle, and its Alpine `nodejs`. Each is a temporary layer that comes out once upstream ships an image built on the fixed package.
 
-The MariaDB image retains the legacy command aliases used by earlier package revisions. SDK 3's `sdk.Backups.withMariadbDump` uses MariaDB's native command names. Nothing else about the image is changed, and the daemon runs upstream's own entrypoint.
+The MariaDB image retains the legacy command aliases used by earlier package revisions. `sdk.Backups.withMariadbDump` uses MariaDB's native command names. The daemon runs upstream's entrypoint and binds to `127.0.0.1`.
 
 The upstream RomM image is itself a supervisor: behind its single entrypoint it runs the web server, its own Valkey instance, the schema migrator, the filesystem watcher, and the background worker and scheduler. The package does not address those individually.
 
@@ -83,9 +83,9 @@ It holds the two MariaDB passwords and RomM's session-signing secret, generated 
 
 RomM 5.3.0 still defaults to the standard top-level layout when no structure is configured. It refuses a platform-first library without a template, or a configuration that still sets `filesystem.roms_folder` or `filesystem.firmware_folder`. The migration handles both cases. Fresh installs also record the standard layout explicitly for clarity.
 
-Database access, provider credentials, email settings and the Primary URL are passed as environment variables on every start. `store.json` preserves the provider credentials and email settings across restarts. The root and nested provider schemas preserve unknown fields when SDK 3 validates and saves settings.
+Database access, provider credentials, email settings and the Primary URL are passed as environment variables on every start. `store.json` preserves the provider credentials and email settings across restarts. The root and nested provider schemas preserve unknown fields when the SDK validates and saves settings.
 
-The selected Primary URL is also stored here. The SDK Primary URL helper prompts for a choice when it is unset or its hostname disappears, prefilling an available public domain when possible. **Set Primary URL** saves the choice. The helper keeps existing choices until the user changes them, including when an address disappears.
+The selected Primary URL is also stored here. The SDK Primary URL helper prompts for a choice when it is unset or its hostname disappears, prefilling an available public domain when possible. **Set Primary URL** saves the choice. The helper keeps existing choices until the user changes them, including when an address disappears. It treats a previously saved StartOS bridge URL as unset.
 
 The `libraryStorage` selection is absent on existing and fresh installations, preserving the original internal layout. Successful copies record a service and folder. `storageMigration` records a UUID, source, destination, state and failure message. Storage fields remain opaque in the file model and are validated by their consumers: malformed values fail startup explicitly without invalidating credentials or making the recovery action unavailable.
 
@@ -211,7 +211,7 @@ Two tasks cover the administrator password and the Primary URL. Only the passwor
 
 `critical` blocks RomM from starting and suspends the ordinary Start/Stop controls, so a user reporting "there are no buttons" is looking at this. The check runs on every init rather than only at install.
 
-The Primary URL task runs on init and reacts to address and selection changes. It skips updates while a library copy is queued, interrupted or failed. The helper follows the saved hostname when its port or scheme changes without rewriting the stored URL. Its task can return whenever the selected hostname disappears. It is `important` because RomM can use another available address temporarily. If no address is available, the helper retains the saved URL; links may be unreachable until an address returns or the choice is replaced.
+The Primary URL task runs on init and reacts to address and selection changes. It skips updates while a library copy is queued, interrupted or failed. The helper follows the saved hostname when its port or scheme changes without rewriting the stored URL. Its task can return whenever the selected hostname disappears. It is `important` because RomM can use another available address temporarily. If no address is available, the helper can still use a saved non-bridge URL; links may be unreachable until an address returns or the choice is replaced.
 
 ## Health Checks
 
@@ -224,15 +224,15 @@ Two checks and one oneshot between them.
 
 `romm` is gated behind the `database-grants` oneshot, which is in turn gated behind `mariadb` — so RomM never starts against a database it cannot log in to. The `admin-account` oneshot runs after `romm` is ready, and is a no-op once RomM reports that it has users.
 
-A `mariadb` check still failing past its grace period means the data directory did not come up: its logs carry the reason, usually a version mismatch after a MariaDB bump or an interrupted initialisation. RomM's entrypoint runs its schema migrations before it opens port 8080, so while `alembic upgrade` is running the check stays `starting` with a message saying so, however long that takes. A `romm` check failing past its grace period with no migration running means RomM could not start — most often it could not authenticate to MariaDB, in which case the `database-grants` oneshot's output says which password it fell back to.
+A `mariadb` check still failing past its grace period means the data directory did not come up: its logs carry the reason, usually a version mismatch after a MariaDB bump or an interrupted initialisation. RomM's entrypoint runs its schema migrations before it opens port 8080, so while `alembic upgrade` is running the check stays `starting` with a message saying so, however long that takes. If `database-grants` fails, its output shows the MariaDB error and RomM does not start. A `romm` check failing past its grace period with no migration running means the application failed after the account setup step.
 
 ## Backups and Restore
 
 The strategy is mixed, and the difference matters: `main` is copied wholesale, while `database` is **dumped and replayed** rather than copied. Its files are never captured. Restore rebuilds the data directory from scratch, replays the dump into it, and hands back a database with only the accounts the restore created.
 
-SDK 3 writes a compressed logical dump named `romm.sql.gz`. StartOS restores the package version bundled with each backup, so earlier backups use their matching restore implementation. Upgrade the restored package afterward.
+The SDK writes a compressed logical dump named `romm.sql.gz`. StartOS restores the package version bundled with each backup, so earlier backups use their matching restore implementation. Upgrade the restored package afterward.
 
-That last point is why `database-grants` exists — the accounts the restore leaves behind are not the ones RomM connects as, nor the ones its views and triggers name as definer. The oneshot repairs both on the first start after a restore, with the passwords carried over in `store.json`.
+SDK 5 creates MariaDB accounts before replaying the dump, using the application password for both RomM and root. At startup, `database-grants` reapplies the application grants and resets the root accounts to the separate root password in `store.json`. Existing accounts remain available as definers for views and triggers.
 
 With internal storage, the backup includes the active ROM library, artwork and retained internal copies. With library-only shared storage, RomM's backup includes its database, saves, screenshots, artwork, credentials, private configuration and selected folder, but not the active ROM library held by the file manager. Retained internal copies increase backup size until explicitly removed.
 
