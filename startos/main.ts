@@ -30,6 +30,8 @@ const grantSql = `
   GRANT ALL PRIVILEGES ON ${databaseName}.* TO '${databaseUser}'@'${databaseHost}';
   ALTER USER IF EXISTS 'root'@'%' IDENTIFIED BY '$ROOT_PASSWORD';
   ALTER USER 'root'@'localhost' IDENTIFIED BY '$ROOT_PASSWORD';
+  SELECT GROUP_CONCAT(QUOTE(User), '@', QUOTE(Host)) INTO @anonymous FROM mysql.user WHERE User = '';
+  EXECUTE IMMEDIATE IFNULL(CONCAT('DROP USER ', @anonymous), 'DO 0');
 `
 
 const grantScript = `

@@ -232,7 +232,7 @@ The strategy is mixed, and the difference matters: `main` is copied wholesale, w
 
 The SDK writes a compressed logical dump named `romm.sql.gz`. StartOS restores the package version bundled with each backup, so earlier backups use their matching restore implementation. Upgrade the restored package afterward.
 
-SDK 5 creates MariaDB accounts before replaying the dump, using the application password for both RomM and root. At startup, `database-grants` reapplies the application grants and resets the root accounts to the separate root password in `store.json`. Existing accounts remain available as definers for views and triggers.
+SDK 5 creates MariaDB accounts before replaying the dump, using the application password for both RomM and root, and leaves MariaDB's password-less anonymous accounts in place. At startup, `database-grants` reapplies the application grants, resets the root accounts to the separate root password in `store.json`, and drops every anonymous account. Existing accounts remain available as definers for views and triggers.
 
 With internal storage, the backup includes the active ROM library, artwork and retained internal copies. With library-only shared storage, RomM's backup includes its database, saves, screenshots, artwork, credentials, private configuration and selected folder, but not the active ROM library held by the file manager. Retained internal copies increase backup size until explicitly removed.
 
