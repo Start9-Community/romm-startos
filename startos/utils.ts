@@ -4,6 +4,7 @@ import { i18n } from './i18n'
 import { sdk } from './sdk'
 
 export const uiPort = 8080
+export const databaseHost = '127.0.0.1'
 export const databasePort = 3306
 export const uiHostId = 'ui'
 export const uiInterfaceId = 'ui'

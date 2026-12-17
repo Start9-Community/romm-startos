@@ -13,22 +13,23 @@ import { copyIdentity, storageState } from './storageState'
 import {
   adminEmail,
   adminUsername,
+  databaseHost,
   databaseName,
   databasePort,
   databaseUser,
   uiPort,
 } from './utils'
 
-// A restored data directory carries the account the SDK's MySQL restore made —
-// `romm@localhost` with root's password reset to the application's — so it has
-// neither an account RomM can reach over TCP nor a definer for its views.
+// RomM starts only after root no longer accepts the application password.
 const grantSql = `
   CREATE USER IF NOT EXISTS '${databaseUser}'@'%' IDENTIFIED BY '$APP_PASSWORD';
   ALTER USER '${databaseUser}'@'%' IDENTIFIED BY '$APP_PASSWORD';
   GRANT ALL PRIVILEGES ON ${databaseName}.* TO '${databaseUser}'@'%';
-  CREATE USER IF NOT EXISTS '${databaseUser}'@'127.0.0.1' IDENTIFIED BY '$APP_PASSWORD';
-  ALTER USER '${databaseUser}'@'127.0.0.1' IDENTIFIED BY '$APP_PASSWORD';
-  GRANT ALL PRIVILEGES ON ${databaseName}.* TO '${databaseUser}'@'127.0.0.1';
+  CREATE USER IF NOT EXISTS '${databaseUser}'@'${databaseHost}' IDENTIFIED BY '$APP_PASSWORD';
+  ALTER USER '${databaseUser}'@'${databaseHost}' IDENTIFIED BY '$APP_PASSWORD';
+  GRANT ALL PRIVILEGES ON ${databaseName}.* TO '${databaseUser}'@'${databaseHost}';
+  ALTER USER IF EXISTS 'root'@'%' IDENTIFIED BY '$ROOT_PASSWORD';
+  ALTER USER 'root'@'localhost' IDENTIFIED BY '$ROOT_PASSWORD';
 `
 
 const grantScript = `
@@ -36,7 +37,7 @@ set -eu
 for pw in "$ROOT_PASSWORD" "$APP_PASSWORD"; do
   MYSQL_PWD="$pw" mariadb --protocol=socket -u root -e "${grantSql}" && exit 0
 done
-echo "could not authenticate to MariaDB as root" >&2
+echo "could not prepare MariaDB accounts" >&2
 exit 1
 `
 
@@ -119,7 +120,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
     effects,
     { imageId: 'mariadb' },
     sdk.Mounts.of().mountVolume({
-      volumeId: 'database',
+      volume: sdk.volumes.database,
       subpath: null,
       mountpoint: '/var/lib/mysql',
       readonly: false,
@@ -140,7 +141,10 @@ export const main = sdk.setupMain(async ({ effects }) => {
     .addDaemon('mariadb', {
       subcontainer: mariadb,
       exec: {
-        command: sdk.useEntrypoint(),
+        command: sdk.useEntrypoint([
+          'mariadbd',
+          `--bind-address=${databaseHost}`,
+        ]),
         runAsInit: true,
         env: {
           MARIADB_ROOT_PASSWORD: store.databaseRootPassword,
@@ -178,7 +182,7 @@ export const main = sdk.setupMain(async ({ effects }) => {
         command: sdk.useEntrypoint(),
         runAsInit: true,
         env: {
-          DB_HOST: '127.0.0.1',
+          DB_HOST: databaseHost,
           DB_PORT: String(databasePort),
           DB_NAME: databaseName,
           DB_USER: databaseUser,

@@ -18,7 +18,17 @@ export const primaryUrl = sdk.setupPrimaryUrl({
     visibility: 'enabled',
   },
   field: { name: i18n('URL'), description: null },
-  get: storeJson.read((store) => store.primaryUrl),
+  // With no offered addresses, the SDK falls back to this value.
+  get: storeJson.read(({ primaryUrl }) => {
+    if (!primaryUrl) return undefined
+    try {
+      return new URL(primaryUrl).hostname === 'startos.internal'
+        ? undefined
+        : primaryUrl
+    } catch {
+      return undefined
+    }
+  }),
   set: async (effects, url) => {
     await requireNoStorageCopy()
     const urls = await sdk.host
