@@ -1,6 +1,6 @@
 # AGENTS.md
 
-This is a StartOS service-package repository. It builds a `.s9pk` for StartOS.
+This is a StartOS service-package repository — it builds a `.s9pk` for StartOS.
 
 Develop it inside a StartOS packaging workspace created by `start-cli s9pk init-workspace`,
 which provides the packaging guide and agent context one level up. If you're reading this in a
